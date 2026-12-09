@@ -177,3 +177,52 @@ function BrowserApp() {
         <button
           type="button"
           onClick={goBack}
+          disabled={historyIndex <= 0}
+          style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #475569", background: "#0f172a", color: "#fff", cursor: historyIndex <= 0 ? "not-allowed" : "pointer", opacity: historyIndex <= 0 ? 0.5 : 1 }}
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          onClick={goForward}
+          disabled={historyIndex >= history.length - 1}
+          style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #475569", background: "#0f172a", color: "#fff", cursor: historyIndex >= history.length - 1 ? "not-allowed" : "pointer", opacity: historyIndex >= history.length - 1 ? 0.5 : 1 }}
+        >
+          →
+        </button>
+        <input
+          type="text"
+          value={inputUrl}
+          onChange={(e) => setInputUrl(e.target.value)}
+          placeholder="Enter a URL or search..."
+          style={{ flex: 1, padding: "9px 12px", borderRadius: "8px", border: "1px solid #475569", background: "#0f172a", color: "#f8fafc", fontSize: "14px" }}
+        />
+        <button
+          type="submit"
+          style={{ padding: "9px 16px", borderRadius: "8px", border: "none", background: "#2563eb", color: "#fff", fontWeight: 600, cursor: "pointer" }}
+        >
+          Go
+        </button>
+      </form>
+
+      {/* Viewport */}
+      <main style={{ flex: 1, padding: "28px", maxWidth: "900px", width: "100%", margin: "0 auto" }}>
+        <div style={{ padding: "24px", borderRadius: "12px", background: "#1e293b", border: "1px solid #334155" }}>
+          <div style={{ fontSize: "12px", color: "#94a3b8", marginBottom: "8px" }}>{activeTab.url}</div>
+          <h1 style={{ margin: "0 0 12px", fontSize: "24px" }}>{activeTab.heading}</h1>
+          <p style={{ margin: 0, color: "#cbd5e1", lineHeight: 1.6 }}>{activeTab.body}</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserApp />
+    </QueryClientProvider>
+  );
+}
+
+export default App;
