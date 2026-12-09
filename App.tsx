@@ -23,11 +23,11 @@ interface TabItem {
 
 const INITIAL_TAB: TabItem = {
   id: 1,
-  title: "Home",
+  title: "Private Tab",
   input: "",
   iframeUrl: null,
-  heading: "Your Browser",
-  body: "Enter a URL to load inside this page (some websites block embedding), or type a search term.",
+  heading: "Private In-Page View",
+  body: "Nothing in this tab is saved to browser storage by this app. Use an Incognito/Private window if you also want your main browser's history hidden.",
   results: [],
   loading: false,
   error: null,
@@ -85,7 +85,7 @@ function BrowserApp() {
       input: normalized,
       iframeUrl: normalized,
       heading: label,
-      body: "If the frame stays blank, that website blocks being embedded inside other pages.",
+      body: "Note: Many sites (including YouTube) and network filters block embedding inside an iframe.",
       results: [],
       loading: false,
       error: null,
@@ -114,7 +114,7 @@ function BrowserApp() {
     }
 
     updateTab(targetTabId, {
-      title: `Search: ${trimmed}`,
+      title: "Search",
       input: trimmed,
       iframeUrl: null,
       heading: `Results for "${trimmed}"`,
@@ -133,7 +133,7 @@ function BrowserApp() {
         body:
           results.length === 0
             ? `No results found for "${trimmed}".`
-            : "Click any result to open it inside this frame (some sites may block embedding).",
+            : "Click a result to load it inside this frame (blocked or non-embeddable sites may refuse to display).",
       });
     } catch (err) {
       updateTab(targetTabId, {
@@ -144,16 +144,24 @@ function BrowserApp() {
     }
   };
 
+  const handleClearCurrentTab = () => {
+    updateTab(activeTab.id, { ...INITIAL_TAB, id: activeTab.id });
+    setAddressText("");
+  };
+
   const handleAddTab = () => {
     const nextId = Date.now();
-    const newTab: TabItem = { ...INITIAL_TAB, id: nextId, title: "New Tab" };
+    const newTab: TabItem = { ...INITIAL_TAB, id: nextId };
     setTabs((prev) => [...prev, newTab]);
     setActiveId(nextId);
     setAddressText("");
   };
 
   const handleCloseTab = (id: number) => {
-    if (tabs.length === 1) return;
+    if (tabs.length === 1) {
+      handleClearCurrentTab();
+      return;
+    }
     const remaining = tabs.filter((t) => t.id !== id);
     setTabs(remaining);
     if (activeId === id) {
@@ -209,24 +217,22 @@ function BrowserApp() {
               }}
             >
               <span>{tab.title}</span>
-              {tabs.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleCloseTab(tab.id);
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: "inherit",
-                    cursor: "pointer",
-                    padding: 0,
-                  }}
-                >
-                  ×
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseTab(tab.id);
+                }}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                ×
+              </button>
             </div>
           );
         })}
@@ -244,6 +250,22 @@ function BrowserApp() {
           }}
         >
           + Tab
+        </button>
+        <button
+          type="button"
+          onClick={handleClearCurrentTab}
+          style={{
+            padding: "6px 10px",
+            borderRadius: "8px",
+            border: "1px solid #475569",
+            background: "#0f172a",
+            color: "#e2e8f0",
+            cursor: "pointer",
+            fontSize: "12px",
+            marginLeft: "auto",
+          }}
+        >
+          Clear Tab
         </button>
       </div>
 
@@ -266,7 +288,8 @@ function BrowserApp() {
           type="text"
           value={addressText}
           onChange={(e) => setAddressText(e.target.value)}
-          placeholder="Type a URL (like example.com) or search..."
+          placeholder="Type a URL or search..."
+          autoComplete="off"
           style={{
             flex: 1,
             padding: "9px 12px",
