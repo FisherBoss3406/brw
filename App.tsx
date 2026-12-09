@@ -3,7 +3,37 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const queryClient = new QueryClient();
 
-const DEFAULT_HTML = `<!DOCTYPE html>
+interface SearchResultItem {
+  title: string;
+  snippet: string;
+  url: string;
+}
+
+interface BrowserTab {
+  id: number;
+  title: string;
+  input: string;
+  iframeUrl: string | null;
+  heading: string;
+  body: string;
+  results: SearchResultItem[];
+  loading: boolean;
+  error: string | null;
+}
+
+const INITIAL_BROWSER_TAB: BrowserTab = {
+  id: 1,
+  title: "Private Tab",
+  input: "",
+  iframeUrl: null,
+  heading: "Private In-Memory Browser",
+  body: "Search a topic or enter a URL to load inside this workspace. Nothing is saved to localStorage or cookies.",
+  results: [],
+  loading: false,
+  error: null,
+};
+
+const DEFAULT_SANDBOX_HTML = `<!DOCTYPE html>
 <html>
   <head>
     <style>
@@ -30,21 +60,160 @@ const DEFAULT_HTML = `<!DOCTYPE html>
     </style>
   </head>
   <body>
-    <h1>Private Mini-Sandbox</h1>
-    <p id="msg">Edit the code on the left and click Run.</p>
-    <button onclick="document.getElementById('msg').textContent = 'Running locally in RAM!'">
-      Click Me
+    <h1>Private Sandbox</h1>
+    <p id="msg">Edit this code or switch to the Browser tab above.</p>
+    <button onclick="document.getElementById('msg').textContent = 'Running in RAM!'">
+      Test Script
     </button>
   </body>
 </html>`;
 
-function MiniWorkspace() {
-  const [code, setCode] = useState<string>(DEFAULT_HTML);
-  const [previewDoc, setPreviewDoc] = useState<string>(DEFAULT_HTML);
+async function fetchSearchResults(query: string): Promise<SearchResultItem[]> {
+  const endpoint = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+    query
+  )}&format=json&origin=*`;
 
-  const handleReset = () => {
-    setCode(DEFAULT_HTML);
-    setPreviewDoc(DEFAULT_HTML);
+  const response = await fetch(endpoint);
+  if (!response.ok) {
+    throw new Error("Could not fetch search results.");
+  }
+
+  const data = await response.json();
+  const hits: Array<{ title: string; snippet: string; pageid: number }> =
+    data?.query?.search ?? [];
+
+  return hits.map((hit) => ({
+    title: hit.title,
+    snippet: hit.snippet.replace(/<[^>]+>/g, ""),
+    url: `https://en.wikipedia.org/?curid=${hit.pageid}`,
+  }));
+}
+
+function PrivateWorkspace() {
+  const [workspaceMode, setWorkspaceMode] = useState<"browser" | "sandbox" | "split">("split");
+
+  // Browser state (in-memory only)
+  const [tabs, setTabs] = useState<BrowserTab[]>([INITIAL_BROWSER_TAB]);
+  const [activeId, setActiveId] = useState<number>(1);
+  const [addressText, setAddressText] = useState<string>("");
+
+  // Sandbox state (in-memory only)
+  const [code, setCode] = useState<string>(DEFAULT_SANDBOX_HTML);
+  const [previewDoc, setPreviewDoc] = useState<string>(DEFAULT_SANDBOX_HTML);
+
+  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
+
+  const updateTab = (id: number, patch: Partial<BrowserTab>) => {
+    setTabs((prev) =>
+      prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab))
+    );
+  };
+
+  const openUrlInFrame = (tabId: number, rawUrl: string) => {
+    const normalized =
+      rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+        ? rawUrl
+        : `https://${rawUrl}`;
+
+    let label = normalized;
+    try {
+      label = new URL(normalized).hostname.replace(/^www\./, "") || normalized;
+    } catch {
+      // keep raw string
+    }
+
+    updateTab(tabId, {
+      title: label,
+      input: normalized,
+      iframeUrl: normalized,
+      heading: label,
+      body: "Note: Sites that set X-Frame-Options (like YouTube) or network filters cannot be embedded in an iframe.",
+      results: [],
+      loading: false,
+      error: null,
+    });
+    setAddressText(normalized);
+  };
+
+  const handleGo = async (rawInput: string) => {
+    const trimmed = rawInput.trim();
+    const targetTabId = activeTab.id;
+
+    if (!trimmed) {
+      updateTab(targetTabId, { ...INITIAL_BROWSER_TAB, id: targetTabId });
+      setAddressText("");
+      return;
+    }
+
+    const looksLikeUrl =
+      trimmed.startsWith("http://") ||
+      trimmed.startsWith("https://") ||
+      (trimmed.includes(".") && !trimmed.includes(" "));
+
+    if (looksLikeUrl) {
+      openUrlInFrame(targetTabId, trimmed);
+      return;
+    }
+
+    updateTab(targetTabId, {
+      title: "Search",
+      input: trimmed,
+      iframeUrl: null,
+      heading: `Results for "${trimmed}"`,
+      body: "",
+      results: [],
+      loading: true,
+      error: null,
+    });
+    setAddressText(trimmed);
+
+    try {
+      const results = await fetchSearchResults(trimmed);
+      updateTab(targetTabId, {
+        loading: false,
+        results,
+        body:
+          results.length === 0
+            ? `No results found for "${trimmed}".`
+            : "Select a result to open it inside the frame:",
+      });
+    } catch (err) {
+      updateTab(targetTabId, {
+        loading: false,
+        error:
+          err instanceof Error ? err.message : "Something went wrong while searching.",
+      });
+    }
+  };
+
+  const handleAddTab = () => {
+    const nextId = Date.now();
+    setTabs((prev) => [...prev, { ...INITIAL_BROWSER_TAB, id: nextId }]);
+    setActiveId(nextId);
+    setAddressText("");
+  };
+
+  const handleCloseTab = (id: number) => {
+    if (tabs.length === 1) {
+      updateTab(id, { ...INITIAL_BROWSER_TAB, id });
+      setAddressText("");
+      return;
+    }
+    const remaining = tabs.filter((t) => t.id !== id);
+    setTabs(remaining);
+    if (activeId === id) {
+      const fallback = remaining[remaining.length - 1];
+      setActiveId(fallback.id);
+      setAddressText(fallback.input);
+    }
+  };
+
+  const handleWipeAll = () => {
+    setTabs([{ ...INITIAL_BROWSER_TAB, id: 1 }]);
+    setActiveId(1);
+    setAddressText("");
+    setCode(DEFAULT_SANDBOX_HTML);
+    setPreviewDoc(DEFAULT_SANDBOX_HTML);
   };
 
   return (
@@ -58,94 +227,54 @@ function MiniWorkspace() {
         fontFamily: "system-ui, sans-serif",
       }}
     >
-      {/* Top Bar */}
-      <div
+      {/* Top Sandbox Header */}
+      <header
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "10px 16px",
+          padding: "8px 14px",
           background: "#111827",
           borderBottom: "1px solid #1f2937",
+          gap: "10px",
+          flexWrap: "wrap",
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: "15px" }}>
-          Private Code Sandbox (In-Memory Only)
-        </div>
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button
-            type="button"
-            onClick={handleReset}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <span
             style={{
-              padding: "7px 12px",
-              borderRadius: "6px",
-              border: "1px solid #374151",
-              background: "#1f2937",
-              color: "#e5e7eb",
-              cursor: "pointer",
-              fontSize: "13px",
-            }}
-          >
-            Reset / Clear
-          </button>
-          <button
-            type="button"
-            onClick={() => setPreviewDoc(code)}
-            style={{
-              padding: "7px 16px",
-              borderRadius: "6px",
-              border: "none",
+              width: "10px",
+              height: "10px",
+              borderRadius: "50%",
               background: "#22c55e",
-              color: "#052e16",
-              fontWeight: 700,
-              cursor: "pointer",
-              fontSize: "13px",
+              display: "inline-block",
+            }}
+          />
+          <strong style={{ fontSize: "14px" }}>Private Sandbox Workspace</strong>
+          <span
+            style={{
+              fontSize: "11px",
+              padding: "2px 8px",
+              borderRadius: "999px",
+              background: "#1e293b",
+              color: "#94a3b8",
             }}
           >
-            ▶ Run
-          </button>
+            RAM-Only • Zero Storage
+          </span>
         </div>
-      </div>
 
-      {/* Split Editor + Live Preview */}
-      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-        <textarea
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          spellCheck={false}
-          style={{
-            flex: 1,
-            padding: "16px",
-            background: "#0f172a",
-            color: "#e2e8f0",
-            border: "none",
-            borderRight: "1px solid #1f2937",
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-            fontSize: "13px",
-            lineHeight: 1.5,
-            resize: "none",
-            outline: "none",
-          }}
-        />
-        <iframe
-          title="Live Preview"
-          srcDoc={previewDoc}
-          sandbox="allow-scripts"
-          style={{
-            flex: 1,
-            border: "none",
-            background: "#ffffff",
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
-export default function App() {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <MiniWorkspace />
-    </QueryClientProvider>
-  );
-}
+        {/* View Switcher */}
+        <div style={{ display: "flex", gap: "6px" }}>
+          {(["split", "browser", "sandbox"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setWorkspaceMode(mode)}
+              style={{
+                padding: "5px 11px",
+                borderRadius: "6px",
+                border: "1px solid #334155",
+                background: workspaceMode === mode ? "#2563eb" : "#1e293b",
+                color: "#fff",
+                fontSize: "
