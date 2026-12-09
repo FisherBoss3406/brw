@@ -3,418 +3,149 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const queryClient = new QueryClient();
 
-interface SearchResultItem {
-  title: string;
-  snippet: string;
-  url: string;
-}
+const DEFAULT_HTML = `<!DOCTYPE html>
+<html>
+  <head>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+      }
+      button {
+        padding: 10px 18px;
+        border-radius: 8px;
+        border: none;
+        background: #3b82f6;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Private Mini-Sandbox</h1>
+    <p id="msg">Edit the code on the left and click Run.</p>
+    <button onclick="document.getElementById('msg').textContent = 'Running locally in RAM!'">
+      Click Me
+    </button>
+  </body>
+</html>`;
 
-interface TabItem {
-  id: number;
-  title: string;
-  input: string;
-  iframeUrl: string | null;
-  heading: string;
-  body: string;
-  results: SearchResultItem[];
-  loading: boolean;
-  error: string | null;
-}
+function MiniWorkspace() {
+  const [code, setCode] = useState<string>(DEFAULT_HTML);
+  const [previewDoc, setPreviewDoc] = useState<string>(DEFAULT_HTML);
 
-const INITIAL_TAB: TabItem = {
-  id: 1,
-  title: "Private Tab",
-  input: "",
-  iframeUrl: null,
-  heading: "Private In-Page View",
-  body: "Nothing in this tab is saved to browser storage by this app. Use an Incognito/Private window if you also want your main browser's history hidden.",
-  results: [],
-  loading: false,
-  error: null,
-};
-
-async function fetchSearchResults(query: string): Promise<SearchResultItem[]> {
-  const endpoint = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-    query
-  )}&format=json&origin=*`;
-
-  const response = await fetch(endpoint);
-  if (!response.ok) {
-    throw new Error("Could not fetch search results.");
-  }
-
-  const data = await response.json();
-  const hits: Array<{ title: string; snippet: string; pageid: number }> =
-    data?.query?.search ?? [];
-
-  return hits.map((hit) => ({
-    title: hit.title,
-    snippet: hit.snippet.replace(/<[^>]+>/g, ""),
-    url: `https://en.wikipedia.org/?curid=${hit.pageid}`,
-  }));
-}
-
-function BrowserApp() {
-  const [tabs, setTabs] = useState<TabItem[]>([INITIAL_TAB]);
-  const [activeId, setActiveId] = useState<number>(1);
-  const [addressText, setAddressText] = useState<string>("");
-
-  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
-
-  const updateTab = (id: number, patch: Partial<TabItem>) => {
-    setTabs((prev) =>
-      prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab))
-    );
-  };
-
-  const openUrlInFrame = (tabId: number, rawUrl: string) => {
-    const normalized =
-      rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
-        ? rawUrl
-        : `https://${rawUrl}`;
-
-    let label = normalized;
-    try {
-      label = new URL(normalized).hostname.replace(/^www\./, "") || normalized;
-    } catch {
-      // keep raw string
-    }
-
-    updateTab(tabId, {
-      title: label,
-      input: normalized,
-      iframeUrl: normalized,
-      heading: label,
-      body: "Note: Many sites (including YouTube) and network filters block embedding inside an iframe.",
-      results: [],
-      loading: false,
-      error: null,
-    });
-    setAddressText(normalized);
-  };
-
-  const handleGo = async (rawInput: string) => {
-    const trimmed = rawInput.trim();
-    const targetTabId = activeTab.id;
-
-    if (!trimmed) {
-      updateTab(targetTabId, { ...INITIAL_TAB, id: targetTabId });
-      setAddressText("");
-      return;
-    }
-
-    const looksLikeUrl =
-      trimmed.startsWith("http://") ||
-      trimmed.startsWith("https://") ||
-      (trimmed.includes(".") && !trimmed.includes(" "));
-
-    if (looksLikeUrl) {
-      openUrlInFrame(targetTabId, trimmed);
-      return;
-    }
-
-    updateTab(targetTabId, {
-      title: "Search",
-      input: trimmed,
-      iframeUrl: null,
-      heading: `Results for "${trimmed}"`,
-      body: "",
-      results: [],
-      loading: true,
-      error: null,
-    });
-    setAddressText(trimmed);
-
-    try {
-      const results = await fetchSearchResults(trimmed);
-      updateTab(targetTabId, {
-        loading: false,
-        results,
-        body:
-          results.length === 0
-            ? `No results found for "${trimmed}".`
-            : "Click a result to load it inside this frame (blocked or non-embeddable sites may refuse to display).",
-      });
-    } catch (err) {
-      updateTab(targetTabId, {
-        loading: false,
-        error:
-          err instanceof Error ? err.message : "Something went wrong while searching.",
-      });
-    }
-  };
-
-  const handleClearCurrentTab = () => {
-    updateTab(activeTab.id, { ...INITIAL_TAB, id: activeTab.id });
-    setAddressText("");
-  };
-
-  const handleAddTab = () => {
-    const nextId = Date.now();
-    const newTab: TabItem = { ...INITIAL_TAB, id: nextId };
-    setTabs((prev) => [...prev, newTab]);
-    setActiveId(nextId);
-    setAddressText("");
-  };
-
-  const handleCloseTab = (id: number) => {
-    if (tabs.length === 1) {
-      handleClearCurrentTab();
-      return;
-    }
-    const remaining = tabs.filter((t) => t.id !== id);
-    setTabs(remaining);
-    if (activeId === id) {
-      const fallback = remaining[remaining.length - 1];
-      setActiveId(fallback.id);
-      setAddressText(fallback.input);
-    }
+  const handleReset = () => {
+    setCode(DEFAULT_HTML);
+    setPreviewDoc(DEFAULT_HTML);
   };
 
   return (
     <div
       style={{
-        minHeight: "100vh",
+        height: "100vh",
         display: "flex",
         flexDirection: "column",
-        background: "#0f172a",
+        background: "#090d16",
         color: "#f8fafc",
         fontFamily: "system-ui, sans-serif",
       }}
     >
-      {/* Tabs */}
+      {/* Top Bar */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "6px",
-          padding: "8px 10px",
-          background: "#1e293b",
-          borderBottom: "1px solid #334155",
-          overflowX: "auto",
+          justifyContent: "space-between",
+          padding: "10px 16px",
+          background: "#111827",
+          borderBottom: "1px solid #1f2937",
         }}
       >
-        {tabs.map((tab) => {
-          const isActive = tab.id === activeTab.id;
-          return (
-            <div
-              key={tab.id}
-              onClick={() => {
-                setActiveId(tab.id);
-                setAddressText(tab.input);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "6px 12px",
-                borderRadius: "8px",
-                cursor: "pointer",
-                background: isActive ? "#0f172a" : "#334155",
-                color: isActive ? "#ffffff" : "#cbd5e1",
-                fontSize: "13px",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <span>{tab.title}</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseTab(tab.id);
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "inherit",
-                  cursor: "pointer",
-                  padding: 0,
-                }}
-              >
-                ×
-              </button>
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          onClick={handleAddTab}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "8px",
-            border: "none",
-            background: "#2563eb",
-            color: "#fff",
-            cursor: "pointer",
-            fontWeight: 600,
-          }}
-        >
-          + Tab
-        </button>
-        <button
-          type="button"
-          onClick={handleClearCurrentTab}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "8px",
-            border: "1px solid #475569",
-            background: "#0f172a",
-            color: "#e2e8f0",
-            cursor: "pointer",
-            fontSize: "12px",
-            marginLeft: "auto",
-          }}
-        >
-          Clear Tab
-        </button>
+        <div style={{ fontWeight: 700, fontSize: "15px" }}>
+          Private Code Sandbox (In-Memory Only)
+        </div>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button
+            type="button"
+            onClick={handleReset}
+            style={{
+              padding: "7px 12px",
+              borderRadius: "6px",
+              border: "1px solid #374151",
+              background: "#1f2937",
+              color: "#e5e7eb",
+              cursor: "pointer",
+              fontSize: "13px",
+            }}
+          >
+            Reset / Clear
+          </button>
+          <button
+            type="button"
+            onClick={() => setPreviewDoc(code)}
+            style={{
+              padding: "7px 16px",
+              borderRadius: "6px",
+              border: "none",
+              background: "#22c55e",
+              color: "#052e16",
+              fontWeight: 700,
+              cursor: "pointer",
+              fontSize: "13px",
+            }}
+          >
+            ▶ Run
+          </button>
+        </div>
       </div>
 
-      {/* Address / Search Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleGo(addressText);
-        }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          padding: "10px",
-          background: "#1e293b",
-          borderBottom: "1px solid #334155",
-        }}
-      >
-        <input
-          type="text"
-          value={addressText}
-          onChange={(e) => setAddressText(e.target.value)}
-          placeholder="Type a URL or search..."
-          autoComplete="off"
+      {/* Split Editor + Live Preview */}
+      <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
+        <textarea
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          spellCheck={false}
           style={{
             flex: 1,
-            padding: "9px 12px",
-            borderRadius: "8px",
-            border: "1px solid #475569",
+            padding: "16px",
             background: "#0f172a",
-            color: "#f8fafc",
-            fontSize: "14px",
+            color: "#e2e8f0",
+            border: "none",
+            borderRight: "1px solid #1f2937",
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+            fontSize: "13px",
+            lineHeight: 1.5,
+            resize: "none",
+            outline: "none",
           }}
         />
-        <button
-          type="submit"
+        <iframe
+          title="Live Preview"
+          srcDoc={previewDoc}
+          sandbox="allow-scripts"
           style={{
-            padding: "9px 16px",
-            borderRadius: "8px",
+            flex: 1,
             border: "none",
-            background: "#2563eb",
-            color: "#fff",
-            fontWeight: 600,
-            cursor: "pointer",
+            background: "#ffffff",
           }}
-        >
-          Go
-        </button>
-      </form>
-
-      {/* Viewport */}
-      <main
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          padding: "16px",
-          maxWidth: "1100px",
-          width: "100%",
-          margin: "0 auto",
-          gap: "12px",
-        }}
-      >
-        {activeTab.iframeUrl ? (
-          <>
-            <div style={{ fontSize: "13px", color: "#94a3b8" }}>
-              {activeTab.body}
-            </div>
-            <iframe
-              src={activeTab.iframeUrl}
-              title={activeTab.title}
-              style={{
-                flex: 1,
-                minHeight: "70vh",
-                width: "100%",
-                border: "1px solid #334155",
-                borderRadius: "10px",
-                background: "#ffffff",
-              }}
-            />
-          </>
-        ) : (
-          <div>
-            <h1 style={{ margin: "0 0 10px", fontSize: "24px" }}>
-              {activeTab.heading}
-            </h1>
-            {activeTab.loading && <p style={{ color: "#94a3b8" }}>Searching...</p>}
-            {activeTab.error && <p style={{ color: "#f87171" }}>{activeTab.error}</p>}
-            {!activeTab.loading && activeTab.body && (
-              <p style={{ margin: "0 0 16px", color: "#cbd5e1", lineHeight: 1.5 }}>
-                {activeTab.body}
-              </p>
-            )}
-            {!activeTab.loading && activeTab.results.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {activeTab.results.map((item) => (
-                  <button
-                    key={item.url}
-                    type="button"
-                    onClick={() => openUrlInFrame(activeTab.id, item.url)}
-                    style={{
-                      textAlign: "left",
-                      padding: "14px",
-                      borderRadius: "10px",
-                      background: "#1e293b",
-                      border: "1px solid #334155",
-                      color: "inherit",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: "16px",
-                        fontWeight: 600,
-                        color: "#60a5fa",
-                        marginBottom: "4px",
-                      }}
-                    >
-                      {item.title}
-                    </div>
-                    {item.snippet && (
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: "14px",
-                          color: "#cbd5e1",
-                          lineHeight: 1.45,
-                        }}
-                      >
-                        {item.snippet}
-                      </p>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </main>
+        />
+      </div>
     </div>
   );
 }
 
-function App() {
+export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserApp />
+      <MiniWorkspace />
     </QueryClientProvider>
   );
 }
-
-export default App;
