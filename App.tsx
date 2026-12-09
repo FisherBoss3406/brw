@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import Browser from "@/pages/Browser";
 
 const queryClient = new QueryClient();
 
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <Browser />
+      <main style={{ padding: "2rem", fontFamily: "system-ui, sans-serif" }}>
+        <h1>Browser</h1>
+        <p>App deployed on Render.</p>
+      </main>
     </QueryClientProvider>
   );
 }
